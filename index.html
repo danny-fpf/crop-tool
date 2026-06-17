@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wall Art Cropper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #111115;
+    --card: #1a1a1f;
+    --border: #2a2a30;
+    --gold: #c9a55a;
+    --gold-dark: #a07c3a;
+    --gold-dim: rgba(201,165,90,0.15);
+    --text: #e8e4dc;
+    --text-muted: #888890;
+    --text-dim: #555560;
+    --inactive: #333338;
+    --inactive-text: #777780;
+    --danger: #c05a5a;
+    --success: #5a9c6a;
+    --radius: 10px;
+    --radius-sm: 6px;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  /* subtle grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    background-size: 200px 200px;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.6;
+  }
+
+  .container {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 32px 20px 64px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ── Header ── */
+  .header {
+    text-align: center;
+    margin-bottom: 36px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--border);
+  }
+  .header-eyebrow {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 8px;
+  }
+  .header h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(28px, 5vw, 38px);
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+  }
+  .header-sub {
+    margin-top: 8px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+
+  /* ornamental divider */
+  .ornament {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 16px auto 0;
+    width: fit-content;
+    color: var(--gold);
+    opacity: 0.5;
+    font-size: 18px;
+    letter-spacing: 6px;
+  }
+  .ornament::before, .ornament::after {
+    content: '';
+    display: block;
+    width: 40px;
+    height: 1px;
+    background: var(--gold);
+    opacity: 0.4;
+  }
+
+  /* ── Global prefix ── */
+  .global-controls {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .global-controls label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .global-controls input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    padding: 8px 12px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .global-controls input:focus {
+    border-color: var(--gold);
+  }
+  .global-controls input::placeholder {
+    color: var(--text-dim);
+  }
+
+  /* ── Drop zone ── */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 40px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+    margin-bottom: 28px;
+  }
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: var(--gold);
+    background: var(--gold-dim);
+  }
+  .drop-zone input[type=file] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+  .drop-icon {
+    font-size: 32px;
+    margin-bottom: 10px;
+    display: block;
+    opacity: 0.6;
+  }
+  .drop-title {
+    font-weight: 600;
+    font-size: 15px;
+    color: var(--text);
+    margin-bottom: 4px;
+  }
+  .drop-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* ── Empty state ── */
+  .empty-state {
+    text-align: center;
+    padding: 48px 24px;
+    color: var(--text-dim);
+    font-size: 13px;
+  }
+  .empty-state-icon {
+    font-size: 36px;
+    margin-bottom: 12px;
+    display: block;
+    opacity: 0.3;
+  }
+
+  /* ── Image Card ── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 20px;
+    overflow: hidden;
+    animation: cardIn 0.3s ease;
+  }
+  @keyframes cardIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,0.015);
+  }
+  .card-filename {
+    font-weight: 600;
+    font-size: 13px;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .card-dims {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .badge-warn {
+    background: rgba(201,165,90,0.2);
+    color: var(--gold);
+    border: 1px solid rgba(201,165,90,0.35);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 2px 7px;
+    border-radius: 20px;
+    white-space: nowrap;
+  }
+  .btn-remove {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 16px;
+    padding: 2px 4px;
+    line-height: 1;
+    border-radius: 4px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .btn-remove:hover { color: var(--danger); background: rgba(192,90,90,0.1); }
+
+  .card-body { padding: 16px; }
+
+  /* Preview area */
+  .preview-wrap {
+    position: relative;
+    width: 100%;
+    margin-bottom: 14px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background: #0e0e12;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100px;
+  }
+  .preview-img {
+    display: block;
+    max-width: 100%;
+    max-height: 320px;
+    width: auto;
+    height: auto;
+    border-radius: var(--radius-sm);
+  }
+  /* SVG crop overlay */
+  .crop-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .crop-drag-handle {
+    position: absolute;
+    cursor: grab;
+    border: 2px dashed rgba(255,255,255,0.85);
+    border-radius: 2px;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.52);
+  }
+  .crop-drag-handle:active { cursor: grabbing; }
+  .crop-drag-handle.hidden { display: none; }
+
+  /* Row of controls */
+  .controls-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .controls-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-right: 2px;
+  }
+
+  /* Toggle button (Portrait/Landscape) */
+  .orient-btn {
+    background: var(--inactive);
+    border: 1px solid var(--border);
+    color: var(--inactive-text);
+    border-radius: 20px;
+    padding: 5px 14px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .orient-btn.active {
+    background: var(--gold-dim);
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+
+  /* Size toggle buttons */
+  .size-btn {
+    background: var(--inactive);
+    border: 1px solid var(--border);
+    color: var(--inactive-text);
+    border-radius: var(--radius-sm);
+    padding: 5px 11px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .size-btn.active {
+    background: var(--gold-dim);
+    border-color: rgba(201,165,90,0.5);
+    color: var(--gold);
+  }
+
+  /* Manual crop toggle */
+  .crop-toggle {
+    background: var(--inactive);
+    border: 1px solid var(--border);
+    color: var(--inactive-text);
+    border-radius: var(--radius-sm);
+    padding: 5px 12px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .crop-toggle.active {
+    background: rgba(90,156,106,0.15);
+    border-color: rgba(90,156,106,0.45);
+    color: #6bbf7e;
+  }
+
+  /* Crop size selector */
+  .crop-size-select {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: var(--radius-sm);
+    padding: 5px 10px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    outline: none;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .crop-size-select:focus { border-color: var(--gold); }
+
+  /* Generate button */
+  .btn-generate {
+    display: block;
+    width: 100%;
+    padding: 11px;
+    background: linear-gradient(135deg, #c9a55a, #a07c3a);
+    border: none;
+    border-radius: var(--radius-sm);
+    color: #1a1208;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+    margin-top: 14px;
+  }
+  .btn-generate:hover { opacity: 0.9; }
+  .btn-generate:active { transform: scale(0.99); }
+
+  /* Results grid */
+  .results-section {
+    margin-top: 16px;
+  }
+  .results-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .results-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .btn-zip {
+    background: var(--inactive);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    border-radius: var(--radius-sm);
+    padding: 5px 13px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .btn-zip:hover:not(:disabled) {
+    border-color: var(--gold);
+    color: var(--gold);
+    background: var(--gold-dim);
+  }
+  .btn-zip:disabled { opacity: 0.5; cursor: default; }
+
+  .results-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 12px;
+  }
+  .result-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    animation: cardIn 0.25s ease;
+  }
+  .result-thumb {
+    width: 100%;
+    aspect-ratio: auto;
+    display: block;
+    object-fit: contain;
+    background: #0c0c10;
+  }
+  .result-info {
+    padding: 8px 10px;
+  }
+  .result-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 2px;
+  }
+  .result-dims {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-bottom: 7px;
+  }
+  .btn-dl {
+    display: block;
+    width: 100%;
+    padding: 5px;
+    background: var(--inactive);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s;
+    text-decoration: none;
+  }
+  .btn-dl:hover {
+    border-color: var(--gold);
+    color: var(--gold);
+    background: var(--gold-dim);
+  }
+
+  /* divider in card */
+  .card-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 14px 0;
+  }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header class="header">
+    <div class="header-eyebrow">Print-Ready</div>
+    <h1>Wall Art Cropper</h1>
+    <p class="header-sub">Batch-crop images to standard print sizes at 300 DPI</p>
+    <div class="ornament">✦</div>
+  </header>
+
+  <div class="global-controls">
+    <label for="prefix-input">Filename Prefix</label>
+    <input type="text" id="prefix-input" placeholder="Auto-generated from filename…" autocomplete="off">
+  </div>
+
+  <div class="drop-zone" id="drop-zone">
+    <input type="file" id="file-input" accept="image/jpeg,image/png" multiple>
+    <span class="drop-icon">🖼</span>
+    <div class="drop-title">Drop images here or click to browse</div>
+    <div class="drop-sub">JPEG &amp; PNG · Multiple files supported</div>
+  </div>
+
+  <div id="cards-container"></div>
+
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+//  Data
+// ─────────────────────────────────────────────
+const PORTRAIT_SIZES = [
+  { label: '4×6',   w: 4,    h: 6    },
+  { label: '5×7',   w: 5,    h: 7    },
+  { label: '8×10',  w: 8,    h: 10   },
+  { label: '11×14', w: 11,   h: 14   },
+];
+const LANDSCAPE_SIZES = [
+  { label: '9×12',  w: 12,   h: 9    },
+  { label: '16×20', w: 20,   h: 16   },
+  { label: '18×24', w: 24,   h: 18   },
+  { label: '24×36', w: 36,   h: 24   },
+  { label: 'A2',    w: 23.4, h: 16.5 },
+];
+const DPI = 300;
+
+function sizePixels(s) {
+  return { pw: Math.round(s.w * DPI), ph: Math.round(s.h * DPI) };
+}
+
+// ─────────────────────────────────────────────
+//  State
+// ─────────────────────────────────────────────
+let images = []; // array of imageState objects
+
+function makeImageState(file, dataURL, naturalW, naturalH) {
+  return {
+    id: Math.random().toString(36).slice(2),
+    file,
+    dataURL,
+    naturalW,
+    naturalH,
+    orientation: 'portrait',
+    // per orientation: selected size indices
+    portraitSelected: PORTRAIT_SIZES.map((_, i) => i),
+    landscapeSelected: LANDSCAPE_SIZES.map((_, i) => i),
+    // manual crop: key = `${orientation}_${sizeIndex}` → {cx, cy} as fraction of image (0-1)
+    manualCrops: {},
+    manualCropMode: false,
+    manualCropSizeIdx: 0,
+    results: [], // {label, pw, ph, dataURL}
+  };
+}
+
+// ─────────────────────────────────────────────
+//  Utilities
+// ─────────────────────────────────────────────
+function slugify(str) {
+  return str.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+function getPrefix(img) {
+  const g = document.getElementById('prefix-input').value.trim();
+  return g || slugify(img.file.name);
+}
+function currentSizes(img) {
+  return img.orientation === 'portrait' ? PORTRAIT_SIZES : LANDSCAPE_SIZES;
+}
+function currentSelected(img) {
+  return img.orientation === 'portrait' ? img.portraitSelected : img.landscapeSelected;
+}
+function setSelected(img, arr) {
+  if (img.orientation === 'portrait') img.portraitSelected = arr;
+  else img.landscapeSelected = arr;
+}
+function cropKey(img, sizeIdx) {
+  return `${img.orientation}_${sizeIdx}`;
+}
+
+// ─────────────────────────────────────────────
+//  Crop logic
+// ─────────────────────────────────────────────
+function autoCrop(img, size) {
+  // Returns {sx, sy, sw, sh} in natural image pixels
+  const { pw, ph } = sizePixels(size);
+  const targetRatio = pw / ph;
+  const imgRatio = img.naturalW / img.naturalH;
+  let sw, sh;
+  if (imgRatio > targetRatio) {
+    sh = img.naturalH;
+    sw = Math.round(sh * targetRatio);
+  } else {
+    sw = img.naturalW;
+    sh = Math.round(sw / targetRatio);
+  }
+  const sx = Math.round((img.naturalW - sw) / 2);
+  const sy = Math.round((img.naturalH - sh) / 2);
+  return { sx, sy, sw, sh };
+}
+
+function manualCropRect(img, sizeIdx) {
+  const key = cropKey(img, sizeIdx);
+  const frac = img.manualCrops[key]; // {cx, cy} — center fractions
+  const sizes = currentSizes(img);
+  const size = sizes[sizeIdx];
+  const { pw, ph } = sizePixels(size);
+  const targetRatio = pw / ph;
+  const imgRatio = img.naturalW / img.naturalH;
+  let sw, sh;
+  if (imgRatio > targetRatio) {
+    sh = img.naturalH;
+    sw = Math.round(sh * targetRatio);
+  } else {
+    sw = img.naturalW;
+    sh = Math.round(sw / targetRatio);
+  }
+  if (!frac) {
+    // fallback to center
+    return { sx: Math.round((img.naturalW - sw) / 2), sy: Math.round((img.naturalH - sh) / 2), sw, sh };
+  }
+  let sx = Math.round(frac.cx * img.naturalW - sw / 2);
+  let sy = Math.round(frac.cy * img.naturalH - sh / 2);
+  sx = Math.max(0, Math.min(sx, img.naturalW - sw));
+  sy = Math.max(0, Math.min(sy, img.naturalH - sh));
+  return { sx, sy, sw, sh };
+}
+
+function performCrop(img, sizeIdx) {
+  const sizes = currentSizes(img);
+  const size = sizes[sizeIdx];
+  const { pw, ph } = sizePixels(size);
+  const key = cropKey(img, sizeIdx);
+  let rect;
+  if (img.manualCrops[key]) {
+    rect = manualCropRect(img, sizeIdx);
+  } else {
+    rect = autoCrop(img, size);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = pw;
+  canvas.height = ph;
+  const ctx = canvas.getContext('2d');
+
+  const imgEl = new Image();
+  return new Promise(resolve => {
+    imgEl.onload = () => {
+      ctx.drawImage(imgEl, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, pw, ph);
+      const jpegData = canvas.toDataURL('image/jpeg', 1.0);
+      // Build a PDF exactly sized to the print dimensions (1 pt = 1/72 inch)
+      const { jsPDF } = window.jspdf;
+      const wPt = size.w * 72;
+      const hPt = size.h * 72;
+      const orientation = wPt >= hPt ? 'l' : 'p';
+      const doc = new jsPDF({ orientation, unit: 'pt', format: [wPt, hPt] });
+      doc.addImage(jpegData, 'JPEG', 0, 0, wPt, hPt);
+      resolve({ pdfDataURL: doc.output('datauristring'), jpegDataURL: jpegData });
+    };
+    imgEl.src = img.dataURL;
+  });
+}
+
+// ─────────────────────────────────────────────
+//  DOM rendering
+// ─────────────────────────────────────────────
+function renderAll() {
+  const container = document.getElementById('cards-container');
+  container.innerHTML = '';
+  if (images.length === 0) {
+    container.innerHTML = `<div class="empty-state">
+      <span class="empty-state-icon">🖼</span>
+      No images loaded yet. Drop some above to get started.
+    </div>`;
+    return;
+  }
+  images.forEach((img, idx) => {
+    container.appendChild(buildCard(img, idx));
+  });
+}
+
+function buildCard(img, idx) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.id = `card-${img.id}`;
+
+  const sizes = currentSizes(img);
+  const selected = currentSelected(img);
+  const is169 = Math.abs(img.naturalW / img.naturalH - 16/9) < 0.05;
+
+  // ── Header ──
+  const hdr = document.createElement('div');
+  hdr.className = 'card-header';
+  hdr.innerHTML = `
+    <span class="card-filename" title="${img.file.name}">${img.file.name}</span>
+    <span class="card-dims">${img.naturalW}×${img.naturalH}</span>
+    ${is169 ? '' : '<span class="badge-warn">⚠ Not 16:9</span>'}
+    <button class="btn-remove" data-idx="${idx}" title="Remove">✕</button>
+  `;
+  card.appendChild(hdr);
+
+  // ── Body ──
+  const body = document.createElement('div');
+  body.className = 'card-body';
+
+  // Preview + crop overlay container
+  const previewWrap = document.createElement('div');
+  previewWrap.className = 'preview-wrap';
+  previewWrap.id = `pw-${img.id}`;
+
+  const previewImg = document.createElement('img');
+  previewImg.className = 'preview-img';
+  previewImg.id = `pi-${img.id}`;
+  previewImg.src = img.dataURL;
+  previewImg.alt = img.file.name;
+  previewWrap.appendChild(previewImg);
+
+  // Crop drag handle (positioned absolutely)
+  const handle = document.createElement('div');
+  handle.className = 'crop-drag-handle' + (img.manualCropMode ? '' : ' hidden');
+  handle.id = `ch-${img.id}`;
+  previewWrap.appendChild(handle);
+
+  body.appendChild(previewWrap);
+
+  // ── Orientation row ──
+  const orientRow = document.createElement('div');
+  orientRow.className = 'controls-row';
+  orientRow.innerHTML = `<span class="controls-label">Format</span>`;
+
+  ['portrait','landscape'].forEach(o => {
+    const b = document.createElement('button');
+    b.className = 'orient-btn' + (img.orientation === o ? ' active' : '');
+    b.textContent = o.charAt(0).toUpperCase() + o.slice(1);
+    b.dataset.orient = o;
+    b.dataset.imgId = img.id;
+    orientRow.appendChild(b);
+  });
+  body.appendChild(orientRow);
+
+  // ── Size toggles ──
+  const sizeRow = document.createElement('div');
+  sizeRow.className = 'controls-row';
+  sizeRow.innerHTML = `<span class="controls-label">Sizes</span>`;
+
+  sizes.forEach((s, si) => {
+    const b = document.createElement('button');
+    b.className = 'size-btn' + (selected.includes(si) ? ' active' : '');
+    b.textContent = s.label;
+    b.dataset.imgId = img.id;
+    b.dataset.sizeIdx = si;
+    sizeRow.appendChild(b);
+  });
+  body.appendChild(sizeRow);
+
+  // ── Manual crop row ──
+  const cropRow = document.createElement('div');
+  cropRow.className = 'controls-row';
+
+  const cropToggle = document.createElement('button');
+  cropToggle.className = 'crop-toggle' + (img.manualCropMode ? ' active' : '');
+  cropToggle.id = `ct-${img.id}`;
+  cropToggle.innerHTML = img.manualCropMode ? '✓ Manual Crop On' : '⊹ Manual Crop';
+  cropToggle.dataset.imgId = img.id;
+  cropRow.appendChild(cropToggle);
+
+  if (img.manualCropMode) {
+    const sel = document.createElement('select');
+    sel.className = 'crop-size-select';
+    sel.id = `cs-${img.id}`;
+    sizes.forEach((s, si) => {
+      const opt = document.createElement('option');
+      const key = cropKey(img, si);
+      const adjusted = !!img.manualCrops[key];
+      opt.value = si;
+      opt.textContent = (adjusted ? '✓ ' : '') + s.label;
+      if (si === img.manualCropSizeIdx) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.dataset.imgId = img.id;
+    cropRow.appendChild(sel);
+  }
+  body.appendChild(cropRow);
+
+  // ── Generate button ──
+  const genBtn = document.createElement('button');
+  genBtn.className = 'btn-generate';
+  genBtn.textContent = '✦ Generate Crops';
+  genBtn.dataset.imgId = img.id;
+  body.appendChild(genBtn);
+
+  // ── Results ──
+  if (img.results.length > 0) {
+    const div = document.createElement('hr');
+    div.className = 'card-divider';
+    body.appendChild(div);
+
+    const resSection = document.createElement('div');
+    resSection.className = 'results-section';
+
+    const resHeader = document.createElement('div');
+    resHeader.className = 'results-header';
+    resHeader.innerHTML = `<span class="results-title">Exported Crops</span>`;
+
+    const zipBtn = document.createElement('button');
+    zipBtn.className = 'btn-zip';
+    zipBtn.innerHTML = '⬇ Download All (.zip)';
+    zipBtn.dataset.imgId = img.id;
+    resHeader.appendChild(zipBtn);
+    resSection.appendChild(resHeader);
+
+    const grid = document.createElement('div');
+    grid.className = 'results-grid';
+    img.results.forEach(r => {
+      const item = document.createElement('div');
+      item.className = 'result-item';
+      const thumb = document.createElement('img');
+      thumb.className = 'result-thumb';
+      thumb.src = r.jpegDataURL;
+      thumb.alt = r.label;
+      const info = document.createElement('div');
+      info.className = 'result-info';
+      info.innerHTML = `<div class="result-label">${r.label}</div>
+                        <div class="result-dims">${r.pw} × ${r.ph}px</div>`;
+      const dlBtn = document.createElement('a');
+      dlBtn.className = 'btn-dl';
+      dlBtn.href = r.pdfDataURL;
+      dlBtn.download = r.filename;
+      dlBtn.textContent = '↓ Download';
+      info.appendChild(dlBtn);
+      item.appendChild(thumb);
+      item.appendChild(info);
+      grid.appendChild(item);
+    });
+    resSection.appendChild(grid);
+    body.appendChild(resSection);
+  }
+
+  card.appendChild(body);
+
+  // After render: set up crop handle position if in manual mode
+  if (img.manualCropMode) {
+    // Use requestAnimationFrame so the image is laid out
+    requestAnimationFrame(() => updateCropHandle(img));
+  }
+
+  return card;
+}
+
+// ─────────────────────────────────────────────
+//  Crop overlay
+// ─────────────────────────────────────────────
+function getPreviewScale(img) {
+  const pi = document.getElementById(`pi-${img.id}`);
+  if (!pi) return { scaleX: 1, scaleY: 1, offX: 0, offY: 0 };
+  const rect = pi.getBoundingClientRect();
+  return {
+    scaleX: rect.width / img.naturalW,
+    scaleY: rect.height / img.naturalH,
+    offX: rect.left,
+    offY: rect.top,
+    displayW: rect.width,
+    displayH: rect.height,
+  };
+}
+
+function updateCropHandle(img) {
+  const handle = document.getElementById(`ch-${img.id}`);
+  const pi = document.getElementById(`pi-${img.id}`);
+  const pw = document.getElementById(`pw-${img.id}`);
+  if (!handle || !pi || !pw) return;
+
+  const pRect = pw.getBoundingClientRect();
+  const iRect = pi.getBoundingClientRect();
+
+  const scaleX = iRect.width / img.naturalW;
+  const scaleY = iRect.height / img.naturalH;
+  const offX = iRect.left - pRect.left;
+  const offY = iRect.top - pRect.top;
+
+  const sizeIdx = img.manualCropSizeIdx;
+  const crop = manualCropRect(img, sizeIdx);
+
+  handle.style.left   = (offX + crop.sx * scaleX) + 'px';
+  handle.style.top    = (offY + crop.sy * scaleY) + 'px';
+  handle.style.width  = (crop.sw * scaleX) + 'px';
+  handle.style.height = (crop.sh * scaleY) + 'px';
+}
+
+// ─────────────────────────────────────────────
+//  Drag handling
+// ─────────────────────────────────────────────
+let drag = null; // { img, startX, startY, startCX, startCY }
+
+window.addEventListener('pointerdown', e => {
+  const handle = e.target.closest('.crop-drag-handle');
+  if (!handle) return;
+  const imgId = handle.id.replace('ch-', '');
+  const img = images.find(i => i.id === imgId);
+  if (!img) return;
+
+  e.preventDefault();
+  handle.setPointerCapture(e.pointerId);
+
+  const sizeIdx = img.manualCropSizeIdx;
+  const key = cropKey(img, sizeIdx);
+  const existing = img.manualCrops[key];
+
+  // Get current center as fraction
+  let cx, cy;
+  if (existing) {
+    cx = existing.cx;
+    cy = existing.cy;
+  } else {
+    cx = 0.5; cy = 0.5;
+  }
+
+  drag = { img, sizeIdx, startX: e.clientX, startY: e.clientY, startCX: cx, startCY: cy };
+});
+
+window.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const { img, sizeIdx, startX, startY, startCX, startCY } = drag;
+  const pi = document.getElementById(`pi-${img.id}`);
+  if (!pi) return;
+  const iRect = pi.getBoundingClientRect();
+  const scaleX = iRect.width / img.naturalW;
+  const scaleY = iRect.height / img.naturalH;
+
+  const dx = (e.clientX - startX) / scaleX / img.naturalW;
+  const dy = (e.clientY - startY) / scaleY / img.naturalH;
+
+  const key = cropKey(img, sizeIdx);
+  const sizes = currentSizes(img);
+  const size = sizes[sizeIdx];
+  const { pw, ph } = sizePixels(size);
+  const targetRatio = pw / ph;
+  const imgRatio = img.naturalW / img.naturalH;
+  let sw, sh;
+  if (imgRatio > targetRatio) {
+    sh = img.naturalH; sw = Math.round(sh * targetRatio);
+  } else {
+    sw = img.naturalW; sh = Math.round(sw / targetRatio);
+  }
+  const halfW = (sw / 2) / img.naturalW;
+  const halfH = (sh / 2) / img.naturalH;
+
+  let nx = Math.min(1 - halfW, Math.max(halfW, startCX + dx));
+  let ny = Math.min(1 - halfH, Math.max(halfH, startCY + dy));
+
+  img.manualCrops[key] = { cx: nx, cy: ny };
+  updateCropHandle(img);
+  // Also update the dropdown checkmark in place
+  const sel = document.getElementById(`cs-${img.id}`);
+  if (sel) {
+    const opt = sel.options[sizeIdx];
+    if (opt && !opt.textContent.startsWith('✓')) {
+      opt.textContent = '✓ ' + sizes[sizeIdx].label;
+    }
+  }
+});
+
+window.addEventListener('pointerup', () => { drag = null; });
+
+// ─────────────────────────────────────────────
+//  Event delegation
+// ─────────────────────────────────────────────
+document.getElementById('cards-container').addEventListener('click', async e => {
+  // Remove card
+  const rmBtn = e.target.closest('.btn-remove');
+  if (rmBtn) {
+    const idx = parseInt(rmBtn.dataset.idx);
+    images.splice(idx, 1);
+    renderAll();
+    return;
+  }
+
+  // Orientation toggle
+  const orientBtn = e.target.closest('.orient-btn');
+  if (orientBtn) {
+    const img = images.find(i => i.id === orientBtn.dataset.imgId);
+    if (!img) return;
+    const o = orientBtn.dataset.orient;
+    if (img.orientation !== o) {
+      img.orientation = o;
+      // reset selections
+      img.portraitSelected = PORTRAIT_SIZES.map((_, i) => i);
+      img.landscapeSelected = LANDSCAPE_SIZES.map((_, i) => i);
+      img.results = [];
+      img.manualCropSizeIdx = 0;
+      refreshCard(img);
+    }
+    return;
+  }
+
+  // Size toggle
+  const sizeBtn = e.target.closest('.size-btn');
+  if (sizeBtn) {
+    const img = images.find(i => i.id === sizeBtn.dataset.imgId);
+    if (!img) return;
+    const si = parseInt(sizeBtn.dataset.sizeIdx);
+    const sel = currentSelected(img);
+    const pos = sel.indexOf(si);
+    if (pos >= 0) sel.splice(pos, 1);
+    else sel.push(si);
+    sizeBtn.classList.toggle('active', pos < 0);
+    return;
+  }
+
+  // Manual crop toggle
+  const cropToggle = e.target.closest('.crop-toggle');
+  if (cropToggle) {
+    const img = images.find(i => i.id === cropToggle.dataset.imgId);
+    if (!img) return;
+    img.manualCropMode = !img.manualCropMode;
+    refreshCard(img);
+    return;
+  }
+
+  // Generate crops
+  const genBtn = e.target.closest('.btn-generate');
+  if (genBtn) {
+    const img = images.find(i => i.id === genBtn.dataset.imgId);
+    if (!img) return;
+    genBtn.textContent = '⏳ Generating…';
+    genBtn.disabled = true;
+
+    const sel = currentSelected(img).slice().sort((a,b) => a-b);
+    const sizes = currentSizes(img);
+    const prefix = getPrefix(img);
+    const results = [];
+    for (const si of sel) {
+      const size = sizes[si];
+      const { pw, ph } = sizePixels(size);
+      const { pdfDataURL, jpegDataURL } = await performCrop(img, si);
+      const filename = `${prefix}_${size.label.replace('×','x')}.pdf`;
+      results.push({ label: size.label, pw, ph, pdfDataURL, jpegDataURL, filename });
+    }
+    img.results = results;
+    refreshCard(img);
+    return;
+  }
+
+  // Download zip
+  const zipBtn = e.target.closest('.btn-zip');
+  if (zipBtn) {
+    const img = images.find(i => i.id === zipBtn.dataset.imgId);
+    if (!img || !img.results.length) return;
+    zipBtn.disabled = true;
+    zipBtn.textContent = '⏳ Zipping…';
+    const prefix = getPrefix(img);
+    const zip = new JSZip();
+    const folder = zip.folder(prefix);
+    img.results.forEach(r => {
+      const b64 = r.pdfDataURL.split(',')[1];
+      folder.file(r.filename, b64, { base64: true });
+    });
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${prefix}_crops.zip`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    zipBtn.disabled = false;
+    zipBtn.innerHTML = '⬇ Download All (.zip)';
+    return;
+  }
+});
+
+// Crop size selector change
+document.getElementById('cards-container').addEventListener('change', e => {
+  const sel = e.target.closest('.crop-size-select');
+  if (!sel) return;
+  const img = images.find(i => i.id === sel.dataset.imgId);
+  if (!img) return;
+  img.manualCropSizeIdx = parseInt(sel.value);
+  updateCropHandle(img);
+});
+
+// ─────────────────────────────────────────────
+//  Partial refresh (doesn't re-create whole list)
+// ─────────────────────────────────────────────
+function refreshCard(img) {
+  const old = document.getElementById(`card-${img.id}`);
+  if (!old) { renderAll(); return; }
+  const idx = images.findIndex(i => i.id === img.id);
+  const newCard = buildCard(img, idx);
+  old.replaceWith(newCard);
+  if (img.manualCropMode) requestAnimationFrame(() => updateCropHandle(img));
+}
+
+// ─────────────────────────────────────────────
+//  File loading
+// ─────────────────────────────────────────────
+function loadFiles(files) {
+  [...files].forEach(file => {
+    if (!file.type.match(/image\/(jpeg|png)/)) return;
+    const reader = new FileReader();
+    reader.onload = e => {
+      const dataURL = e.target.result;
+      const imgEl = new Image();
+      imgEl.onload = () => {
+        const state = makeImageState(file, dataURL, imgEl.naturalWidth, imgEl.naturalHeight);
+        images.push(state);
+        renderAll();
+      };
+      imgEl.src = dataURL;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// ─────────────────────────────────────────────
+//  Drop zone
+// ─────────────────────────────────────────────
+const dz = document.getElementById('drop-zone');
+const fi = document.getElementById('file-input');
+
+fi.addEventListener('change', () => { loadFiles(fi.files); fi.value = ''; });
+
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  dz.classList.remove('drag-over');
+  loadFiles(e.dataTransfer.files);
+});
+
+// ─────────────────────────────────────────────
+//  Init
+// ─────────────────────────────────────────────
+renderAll();
+</script>
+</body>
+</html>
