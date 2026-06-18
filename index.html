@@ -7,7 +7,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -685,15 +684,7 @@ function performCrop(img, sizeIdx) {
   return new Promise(resolve => {
     imgEl.onload = () => {
       ctx.drawImage(imgEl, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, pw, ph);
-      const jpegData = canvas.toDataURL('image/jpeg', 1.0);
-      // Build a PDF exactly sized to the print dimensions (1 pt = 1/72 inch)
-      const { jsPDF } = window.jspdf;
-      const wPt = size.w * 72;
-      const hPt = size.h * 72;
-      const orientation = wPt >= hPt ? 'l' : 'p';
-      const doc = new jsPDF({ orientation, unit: 'pt', format: [wPt, hPt] });
-      doc.addImage(jpegData, 'JPEG', 0, 0, wPt, hPt);
-      resolve({ pdfDataURL: doc.output('datauristring'), jpegDataURL: jpegData });
+      resolve({ jpegDataURL: canvas.toDataURL('image/png'), pdfDataURL: null });
     };
     imgEl.src = img.dataURL;
   });
@@ -854,7 +845,7 @@ function buildCard(img, idx) {
       item.className = 'result-item';
       const thumb = document.createElement('img');
       thumb.className = 'result-thumb';
-      thumb.src = r.jpegDataURL;
+      thumb.src = r.dataURL;
       thumb.alt = r.label;
       const info = document.createElement('div');
       info.className = 'result-info';
@@ -862,7 +853,7 @@ function buildCard(img, idx) {
                         <div class="result-dims">${r.pw} × ${r.ph}px</div>`;
       const dlBtn = document.createElement('a');
       dlBtn.className = 'btn-dl';
-      dlBtn.href = r.pdfDataURL;
+      dlBtn.href = r.dataURL;
       dlBtn.download = r.filename;
       dlBtn.textContent = '↓ Download';
       info.appendChild(dlBtn);
@@ -1070,9 +1061,9 @@ document.getElementById('cards-container').addEventListener('click', async e => 
     for (const si of sel) {
       const size = sizes[si];
       const { pw, ph } = sizePixels(size);
-      const { pdfDataURL, jpegDataURL } = await performCrop(img, si);
-      const filename = `${prefix}_${size.label.replace('×','x')}.pdf`;
-      results.push({ label: size.label, pw, ph, pdfDataURL, jpegDataURL, filename });
+      const { jpegDataURL } = await performCrop(img, si);
+      const filename = `${prefix}_${size.label.replace('×','x')}.png`;
+      results.push({ label: size.label, pw, ph, dataURL: jpegDataURL, filename });
     }
     img.results = results;
     refreshCard(img);
@@ -1090,7 +1081,7 @@ document.getElementById('cards-container').addEventListener('click', async e => 
     const zip = new JSZip();
     const folder = zip.folder(prefix);
     img.results.forEach(r => {
-      const b64 = r.pdfDataURL.split(',')[1];
+      const b64 = r.dataURL.split(',')[1];
       folder.file(r.filename, b64, { base64: true });
     });
     const blob = await zip.generateAsync({ type: 'blob' });
